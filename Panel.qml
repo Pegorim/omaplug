@@ -5,11 +5,13 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
 Panel {
   id: root
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   FileView {
     id: pluginManifest
     path: Qt.resolvedUrl("manifest.json")
@@ -45,7 +47,7 @@ Panel {
   readonly property var filters: tab === "packages" ? ["All", "Updates", "Explicit", "Dependencies", "Foreign"]
     : tab === "plugins" ? ["All", "Updates", "On", "Off", "Yours"]
     : tab === "discover" ? ["All", "Installable", "Installed", "Verified"] : ["All", "Packages", "Plugins"]
-  readonly property string issue: !monitor ? "Connecting to the software monitor…"
+  readonly property string issue: !monitor ? strings.t("panel.connecting")
     : tab === "discover" ? monitor.marketplaceError : monitor.error || (snapshot.errors || []).map(function(e) { return e.message }).join("\n")
 
   function selectTab(value) {
@@ -89,7 +91,7 @@ Panel {
   function refreshRows() {
     if (!search || !list || switchingTab) return
     var source = tab === "discover" ? { discover: Model.discover(marketplace, snapshot.plugins) }
-      : tab === "plugins" ? {plugins: Model.installedPlugins(Model.withUpdates(snapshot.plugins, updates, tab))}
+      : tab === "plugins" ? {plugins: Model.installedPlugins(Model.withUpdates(snapshot.plugins, updates, tab), strings)}
       : tab === "packages" ? {packages: Model.withUpdates(snapshot.packages, updates, tab)} : snapshot
     var next = Model.rows(source, tab, filter, search.text)
     // A freshness-only update must not reset the list or its scroll position.
@@ -98,6 +100,12 @@ Panel {
   onUpdatesChanged: refreshRows()
   onSnapshotChanged: refreshRows()
   onMarketplaceChanged: refreshRows()
+  // Group labels and rows are built imperatively from the catalogs, so a
+  // language switch has to rebuild them.
+  Connections {
+    target: strings
+    function onLanguageChanged() { root.refreshRows() }
+  }
   onTabChanged: { refreshRows(); if (tab === "discover" && monitor) monitor.loadMarketplace(false) }
   onFilterChanged: refreshRows()
   Component.onCompleted: refreshRows()
@@ -124,7 +132,8 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     text: "󰏖"
-    tooltipText: "Omaplug\n" + root.snapshot.packages.length + " packages · " + root.snapshot.plugins.length + " plugins"
+    tooltipText: "Omaplug\n" + strings.tn("units.packages", root.snapshot.packages.length).arg(Commons.I18n.formatNumber(root.snapshot.packages.length))
+      + " · " + strings.tn("units.plugins", root.snapshot.plugins.length).arg(Commons.I18n.formatNumber(root.snapshot.plugins.length))
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.LeftButton) root.toggle()
       else if (buttonCode === Qt.MiddleButton && root.monitor) root.monitor.refresh()
@@ -177,7 +186,7 @@ Panel {
           }
           Text {
             Layout.fillWidth: true
-            text: "Plugin Manager"
+            text: strings.t("panel.subtitle")
             color: root.muted
             font.family: root.uiFont
             font.pixelSize: Style.font.bodySmall
@@ -187,7 +196,7 @@ Panel {
         Button {
             fontFamily: root.uiFont
           iconText: "󰑐"
-          tooltipText: root.tab === "discover" ? "Refresh marketplace" : "Refresh installed software"
+          tooltipText: root.tab === "discover" ? strings.t("panel.refreshMarketplace") : strings.t("panel.refreshInstalled")
           Accessible.name: tooltipText
           focusable: true
           iconSpinning: root.busy
@@ -210,8 +219,7 @@ Panel {
           spacing: Style.space(4)
           Text {
             Layout.fillWidth: true
-            text: "Omarchy " + (root.updates.omarchy && root.updates.omarchy.version || "version not checked")
-              + " · " + Model.updateSummary(root.updates.omarchy, "System", root.updateClock).replace("System: ", "")
+            text: strings.t("updates.omarchyLine").arg(root.updates.omarchy && root.updates.omarchy.version || strings.t("updates.versionUnknown")).arg(Model.updateSummary(root.updates.omarchy, "System", root.updateClock, strings))
             textFormat: Text.PlainText
             color: root.foreground
             font.family: root.uiFont
@@ -221,8 +229,8 @@ Panel {
           }
           Text {
             Layout.fillWidth: true
-            text: Model.updateSummary(root.updates.repositories, "Packages", root.updateClock) + "  ·  " + Model.updateSummary(root.updates.aur, "AUR", root.updateClock)
-              + (root.updates.aur && root.updates.aur.unknown && root.updates.aur.unknown.length ? "  ·  " + root.updates.aur.unknown.length + " local/foreign not checked" : "")
+            text: Model.updateSummary(root.updates.repositories, "Packages", root.updateClock, strings) + "  ·  " + Model.updateSummary(root.updates.aur, "AUR", root.updateClock, strings)
+              + (root.updates.aur && root.updates.aur.unknown && root.updates.aur.unknown.length ? "  ·  " + strings.t("updates.unknownLocal").arg(Commons.I18n.formatNumber(root.updates.aur.unknown.length)) : "")
             color: root.accent
             font.family: root.uiFont
             font.pixelSize: Style.font.caption
@@ -233,8 +241,8 @@ Panel {
             Layout.preferredHeight: childrenRect.height
             spacing: Style.space(8)
             Button {
-              text: root.checkingUpdates ? "Checking…" : "Check updates"
-              tooltipText: Model.updateDetails(root.updates)
+              text: root.checkingUpdates ? strings.t("updates.checking") : strings.t("updates.check")
+              tooltipText: Model.updateDetails(root.updates, strings, Commons.I18n.formatLocale)
               fontFamily: root.uiFont
               fontSize: Style.font.caption
               enabled: !!root.monitor && !root.checkingUpdates
@@ -242,15 +250,15 @@ Panel {
               onClicked: root.monitor.checkUpdates(true)
             }
             Button {
-              text: "Update system…"
+              text: strings.t("updates.updateSystem")
               fontFamily: root.uiFont
               fontSize: Style.font.caption
-              tooltipText: "Full Omarchy workflow, including package updates. Opens a terminal for confirmation."
+              tooltipText: strings.t("updates.updateSystemTooltip")
               focusable: true
               onClicked: root.updateItem("system", "")
             }
             Text {
-              text: root.monitor && root.monitor.updatesError || (root.updates.checkedAt ? "Checked " + Model.date(root.updates.checkedAt) : "Checks are on demand")
+              text: root.monitor && root.monitor.updatesError || (root.updates.checkedAt ? strings.t("updates.checkedAt").arg(Model.date(root.updates.checkedAt, strings, Commons.I18n.formatLocale)) : strings.t("updates.onDemand"))
               color: root.muted
               font.family: root.uiFont
               font.pixelSize: Style.font.caption
@@ -263,25 +271,25 @@ Panel {
         Layout.fillWidth: true
         spacing: Style.space(4)
         Repeater {
-          model: ["Plugins", "Discover", "Packages"]
+          model: ["plugins", "discover", "packages"]
           Button {
             fontFamily: root.uiFont
             required property string modelData
             Layout.fillWidth: true
-            text: modelData
+            text: strings.t("tabs." + modelData)
             foreground: selected ? root.accent : root.foreground
             background: selected ? Qt.alpha(root.accent, 0.12) : "transparent"
             color: selected ? Qt.alpha(root.accent, 0.14) : "transparent"
-            selected: root.tab === modelData.toLowerCase()
+            selected: root.tab === modelData
             focusable: true
-            onClicked: root.selectTab(modelData.toLowerCase())
+            onClicked: root.selectTab(modelData)
           }
         }
         Button {
             fontFamily: root.uiFont
           text: "H"
-          tooltipText: root.tab === "history" ? "Back to " + root.previousTab + " · Ctrl+H" : "History · Ctrl+H"
-          Accessible.name: "History"
+          tooltipText: root.tab === "history" ? strings.t("panel.backTooltip").arg(strings.t("tabs." + root.previousTab)) : strings.t("panel.historyTooltip")
+          Accessible.name: strings.t("panel.history")
           Layout.preferredWidth: implicitHeight
           horizontalPadding: Style.space(8)
           foreground: root.foreground
@@ -296,7 +304,7 @@ Panel {
         font.family: root.uiFont
         font.pixelSize: Style.font.body
         Layout.fillWidth: true
-        placeholderText: root.tab === "discover" ? "Search plugins, authors, or tags…" : "Search " + root.tab + "…"
+        placeholderText: root.tab === "discover" ? strings.t("panel.searchDiscover") : strings.t("panel.search").arg(strings.t("tabs." + root.tab))
         foreground: root.foreground
         onTextChanged: if (!root.switchingTab) { root.expandedId = ""; root.refreshRows(); list.currentIndex = 0 }
         Keys.onDownPressed: root.moveRow(0)
@@ -316,7 +324,7 @@ Panel {
             Button {
             fontFamily: root.uiFont
               required property string modelData
-              text: modelData
+              text: strings.t("filters." + modelData.toLowerCase())
               fontSize: Style.font.caption
               horizontalPadding: Style.space(8)
               verticalPadding: Style.space(4)
@@ -330,11 +338,11 @@ Panel {
           }
         }
         Text {
-          text: root.busy ? "Loading…" : root.visibleRows.length.toLocaleString(Qt.locale(), "f", 0)
+          text: root.busy ? strings.t("panel.loading") : Commons.I18n.formatNumber(root.visibleRows.length)
           color: root.muted
           font.family: root.uiFont
           font.pixelSize: Style.font.caption
-          Accessible.name: root.visibleRows.length + " results"
+          Accessible.name: strings.tn("units.results", root.visibleRows.length).arg(Commons.I18n.formatNumber(root.visibleRows.length))
         }
       }
 
@@ -438,7 +446,7 @@ Panel {
                 Text {
                   Layout.fillWidth: true
                   text: root.tab === "history" && entry.modelData.kind === "packages"
-                    ? (entry.modelData.changes || []).length + " package changes" : entry.modelData.name || ""
+                    ? strings.tn("units.packageChanges", (entry.modelData.changes || []).length).arg(Commons.I18n.formatNumber((entry.modelData.changes || []).length)) : entry.modelData.name || ""
                   textFormat: Text.PlainText
                   color: root.foreground
                   font.family: root.uiFont
@@ -448,7 +456,7 @@ Panel {
                 }
                 Text {
                   Layout.fillWidth: true
-                  text: Model.subtitle(entry.modelData, root.tab) || ""
+                  text: Model.subtitle(entry.modelData, root.tab, strings, Commons.I18n.formatLocale) || ""
                   textFormat: Text.PlainText
                   color: root.muted
                   font.family: root.uiFont
@@ -469,14 +477,14 @@ Panel {
                   value: entry.modelData.enabled === true
                   busy: !!root.monitor && !!root.monitor.pendingPlugin
                   interactive: !blockReason
-                  explanation: blockReason || (value ? "Turn off " : "Turn on ") + entry.modelData.name
-                  Accessible.name: entry.modelData.name + ": " + (blockReason || (value ? "On" : "Off"))
+                  explanation: blockReason || (value ? strings.t("panel.turnOff") : strings.t("panel.turnOn")).arg(entry.modelData.name)
+                  Accessible.name: strings.t("panel.switchAccessible").arg(entry.modelData.name).arg(blockReason || (value ? strings.t("panel.on") : strings.t("panel.off")))
                   onRequested: if (root.monitor) root.monitor.setPluginEnabled(entry.modelData, !value)
                 }
                 Text {
                   anchors.horizontalCenter: parent.horizontalCenter
-                  text: root.monitor && root.monitor.pendingPlugin === entry.modelData.id ? "Saving…"
-                    : pluginSwitch.blockReason ? "Required" : entry.modelData.enabled ? "On" : "Off"
+                  text: root.monitor && root.monitor.pendingPlugin === entry.modelData.id ? strings.t("panel.saving")
+                    : pluginSwitch.blockReason ? strings.t("panel.required") : entry.modelData.enabled ? strings.t("panel.on") : strings.t("panel.off")
                   color: entry.modelData.enabled ? root.accent : root.muted
                   font.family: root.uiFont
                   font.pixelSize: Style.font.caption
@@ -486,7 +494,7 @@ Panel {
                 visible: root.tab !== "plugins"
                 Layout.maximumWidth: Style.space(90)
                 text: root.tab === "packages" ? entry.modelData.version || ""
-                  : root.tab === "discover" ? (entry.modelData.installed ? "Installed" : entry.modelData.installable ? "Available" : entry.modelData.status || "") : ""
+                  : root.tab === "discover" ? (entry.modelData.installed ? strings.t("panel.installed") : entry.modelData.installable ? strings.t("panel.available") : Model.dataText(strings, entry.modelData.status)) : ""
                 textFormat: Text.PlainText
                 color: root.accent
                 font.family: root.uiFont
@@ -496,8 +504,8 @@ Panel {
               Button {
                 fontFamily: root.uiFont
                 text: entry.expanded ? "−" : "···"
-                tooltipText: entry.expanded ? "Hide details" : "Details and actions"
-                Accessible.name: tooltipText + " for " + entry.modelData.name
+                tooltipText: entry.expanded ? strings.t("panel.hideDetails") : strings.t("panel.details")
+                Accessible.name: strings.t("panel.detailsFor").arg(tooltipText).arg(entry.modelData.name)
                 foreground: root.muted
                 focusable: true
                 horizontalPadding: Style.space(6)
@@ -508,8 +516,8 @@ Panel {
               width: parent.width
               visible: !!entry.modelData.update && (!entry.modelData.firstParty || entry.expanded)
               text: !entry.modelData.update ? "" : root.tab === "packages"
-                ? entry.modelData.update.old + " → " + entry.modelData.update.new + " · " + entry.modelData.update.source + (entry.modelData.update.stale ? " · Last known (stale)" : "")
-                : entry.modelData.update.message + (entry.modelData.update.stale ? " · Stale" : "")
+                ? entry.modelData.update.old + " → " + entry.modelData.update.new + " · " + entry.modelData.update.source + (entry.modelData.update.stale ? strings.t("panel.staleLastKnown") : "")
+                : Model.dataText(strings, entry.modelData.update.message) + (entry.modelData.update.stale ? strings.t("panel.stale") : "")
               textFormat: Text.PlainText
               color: root.accent
               font.family: root.uiFont
@@ -518,16 +526,16 @@ Panel {
             }
             Button {
               visible: entry.expanded && root.tab === "plugins" && !!entry.modelData.update && entry.modelData.update.canUpdate === true
-              text: "Update plugin…"
+              text: strings.t("panel.updatePlugin")
               fontFamily: root.uiFont
-              tooltipText: "Review upstream changes in Omarchy. Availability does not imply marketplace verification."
+              tooltipText: strings.t("panel.updatePluginTooltip")
               focusable: true
               onClicked: root.updateItem("plugin", entry.modelData.id)
             }
             Text {
               width: parent.width
               visible: entry.expanded
-              text: visible ? Model.details(entry.modelData, root.tab) : ""
+              text: visible ? Model.details(entry.modelData, root.tab, strings, Commons.I18n.formatLocale) : ""
               textFormat: Text.PlainText
               color: root.foreground
               font.family: root.uiFont
@@ -538,8 +546,8 @@ Panel {
             Text {
               width: parent.width
               visible: entry.expanded && (root.tab === "packages" || root.tab === "plugins") && text !== ""
-              text: [entry.modelData.critical ? "Critical" : "",
-                entry.modelData.bundled ? "Bundled with Omarchy" : root.tab === "plugins" ? "User installed" : ""].filter(Boolean).join(" · ")
+              text: [entry.modelData.critical ? strings.t("panel.critical") : "",
+                entry.modelData.bundled ? strings.t("panel.bundledWith") : root.tab === "plugins" ? strings.t("panel.userInstalled") : ""].filter(Boolean).join(" · ")
               color: root.muted
               font.family: root.uiFont
               font.pixelSize: Style.font.caption
@@ -548,8 +556,8 @@ Panel {
             Text {
               width: parent.width
               visible: entry.expanded && (root.tab === "packages" || root.tab === "plugins")
-              text: entry.modelData.removalBlock === undefined ? "Refresh inventory to check removal eligibility."
-                : entry.modelData.removalBlock || "Opens a terminal for review and confirmation."
+              text: entry.modelData.removalBlock === undefined ? strings.t("panel.refreshForRemoval")
+                : Model.dataText(strings, entry.modelData.removalBlock || "") || strings.t("panel.removalHint")
               color: root.muted
               font.family: root.uiFont
               font.pixelSize: Style.font.caption
@@ -558,7 +566,7 @@ Panel {
             Text {
               width: parent.width
               visible: entry.expanded && root.tab === "discover" && entry.modelData.installable && !entry.modelData.installed
-              text: "Installs current upstream code, not a pinned verified snapshot."
+              text: strings.t("panel.installNote")
               color: root.muted
               font.family: root.uiFont
               font.pixelSize: Style.font.caption
@@ -569,7 +577,7 @@ Panel {
               spacing: Style.space(8)
               Button {
             fontFamily: root.uiFont
-                text: entry.modelData.installed ? "Installed" : entry.modelData.installable ? "Install…" : "Unavailable"
+                text: entry.modelData.installed ? strings.t("panel.installed") : entry.modelData.installable ? strings.t("panel.install") : strings.t("panel.unavailable")
                 enabled: entry.modelData.installable === true && !entry.modelData.installed && !root.issue
                 foreground: root.foreground
                 focusable: true
@@ -578,7 +586,7 @@ Panel {
               }
               Button {
             fontFamily: root.uiFont
-                text: "Source ↗"
+                text: strings.t("panel.source")
                 enabled: !!entry.modelData.repo
                 foreground: root.foreground
                 focusable: true
@@ -588,7 +596,7 @@ Panel {
             Button {
             fontFamily: root.uiFont
               visible: entry.expanded && (root.tab === "packages" || root.tab === "plugins")
-              text: entry.modelData.removalBlock ? "Protected" : "Remove…"
+              text: entry.modelData.removalBlock ? strings.t("panel.protected") : strings.t("panel.remove")
               enabled: entry.modelData.removalBlock !== undefined && !entry.modelData.removalBlock
               foreground: root.foreground
               focusable: true
@@ -609,10 +617,10 @@ Panel {
           anchors.centerIn: parent
           width: parent.width - Style.space(30)
           visible: list.count === 0
-          text: root.busy ? (root.tab === "discover" ? "Loading the official marketplace…" : "Reading your installed software…")
-            : search.text || root.filter !== "All" ? "No matches. Try another search or filter."
-            : root.tab === "history" ? "No recorded changes yet.\nPlugin history starts with your first observation."
-            : root.issue ? "Inventory is not available yet." : "Nothing to show."
+          text: root.busy ? (root.tab === "discover" ? strings.t("panel.emptyMarketplace") : strings.t("panel.emptyReading"))
+            : search.text || root.filter !== "All" ? strings.t("panel.emptyNoMatches")
+            : root.tab === "history" ? strings.t("panel.emptyHistory")
+            : root.issue ? strings.t("panel.emptyInventory") : strings.t("panel.emptyNothing")
           horizontalAlignment: Text.AlignHCenter
           wrapMode: Text.Wrap
           color: root.muted
@@ -624,9 +632,9 @@ Panel {
       PanelSeparator { Layout.fillWidth: true; foreground: root.foreground }
       Text {
         Layout.fillWidth: true
-        text: root.tab === "discover" ? (root.issue ? "Offline · showing the last catalog" : "Official marketplace · Install opens a confirmation")
-          : root.tab === "history" ? "History · Observed changes" + (root.snapshot.historyTotal > 500 ? " · Latest 500 entries" : "")
-          : root.issue ? "Some information may be out of date" : "Installed on this computer"
+        text: root.tab === "discover" ? (root.issue ? strings.t("panel.footerOffline") : strings.t("panel.footerDiscover"))
+          : root.tab === "history" ? (root.snapshot.historyTotal > 500 ? strings.t("panel.footerHistoryCapped") : strings.t("panel.footerHistory"))
+          : root.issue ? strings.t("panel.footerStale") : strings.t("panel.footerInstalled")
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         color: root.muted
