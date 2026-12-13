@@ -1,9 +1,11 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons as Commons
 
 Item {
   id: root
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   property var shell: null
   property var pluginRegistry: null
   property var snapshot: ({ packages: [], plugins: [], history: [], errors: [] })
@@ -31,7 +33,7 @@ Item {
     interval: 30000
     onTriggered: {
       root.marketplaceTimedOut = true
-      root.marketplaceError = "Marketplace timed out. Check your connection and refresh to retry."
+      root.marketplaceError = strings.t("service.marketplaceTimeout")
       catalogCollector.running = false
     }
   }
@@ -44,7 +46,7 @@ Item {
       catalogWatchdog.stop()
       if (root.marketplaceTimedOut) return
       if (exitCode !== 0) {
-        root.marketplaceError = catalogErrors.text.trim() || "Marketplace unavailable. Refresh to retry."
+        root.marketplaceError = catalogErrors.text.trim() || strings.t("service.marketplaceUnavailable")
         return
       }
       try {
@@ -72,7 +74,7 @@ Item {
     stdout: StdioCollector { id: toggleOutput; waitForEnd: true }
     stderr: StdioCollector { id: toggleErrors; waitForEnd: true }
     onExited: function(exitCode) {
-      if (exitCode !== 0) root.actionError = toggleErrors.text.trim() || "Could not change this plugin. Refresh and try again."
+      if (exitCode !== 0) root.actionError = toggleErrors.text.trim() || strings.t("service.toggleFailed")
       else {
         try {
           var result = JSON.parse(toggleOutput.text)
@@ -81,7 +83,7 @@ Item {
             return p.id === result.id ? Object.assign({}, p, {enabled: result.enabled}) : p
           })
           root.snapshot = next
-        } catch (exception) { root.actionError = "Could not confirm the change. Refresh to check." }
+        } catch (exception) { root.actionError = strings.t("service.toggleUnconfirmed") }
       }
       root.pendingPlugin = ""
       root.refresh()
@@ -104,7 +106,7 @@ Item {
     stdout: StdioCollector { id: updateOutput; waitForEnd: true }
     stderr: StdioCollector { id: updateErrors; waitForEnd: true }
     onExited: function(exitCode) {
-      if (exitCode !== 0) { root.updatesError = updateErrors.text.trim() || "Update check failed"; return }
+      if (exitCode !== 0) { root.updatesError = updateErrors.text.trim() || strings.t("service.updateCheckFailed"); return }
       try {
         var value = JSON.parse(updateOutput.text)
         if (value.schemaVersion !== 1) throw new Error("Invalid update response")
@@ -134,7 +136,7 @@ Item {
     interval: 45000
     onTriggered: {
       root.timedOut = true
-      root.error = "Refresh timed out. Showing the last available information."
+      root.error = strings.t("service.refreshTimeout")
       collector.running = false
     }
   }
@@ -149,7 +151,7 @@ Item {
       watchdog.stop()
       if (root.timedOut) return
       if (exitCode !== 0) {
-        root.error = errors.text.trim() || "Refresh failed. Showing the last available information."
+        root.error = errors.text.trim() || strings.t("service.refreshFailed")
         return
       }
       if (root.pendingPlugin) return
